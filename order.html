@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+      <!DOCTYPE html>
 <html lang="en">
  <head>
   <meta charset="UTF-8">
@@ -23,7 +23,7 @@
   <main>
     <h2>Place Your Order</h2>
 
-    <form action="#" method="post">
+    <form id="order-form">
       <p>
         <label for="fullname">Full Name:</label>
         <input type="text" id="fullname" name="fullname" required>
@@ -48,7 +48,7 @@
           <option value="macbook" data-price="2400000">MacBook Pro</option>
           <option value="smartwatch" data-price="350000">Smartwatch</option>
           <option value="earpod" data-price="250000">Earpod</option>
-          <option value="headphone" data-price="150000">Headphone</option>
+          <option value="headphone" data-price="150000" disabled>Headphone (Out of Stock)</option>
           <option value="powerbank" data-price="50000">Power Bank</option>
           <option value="ipad" data-price="500000">iPad</option>
           <option value="speaker" data-price="250000">Bluetooth Speaker</option>
@@ -107,6 +107,7 @@
   <footer>
     <p>© 2026 GadgetHub NG. All rights reserved.</p>
   </footer>
-  <script src="js/script.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+<script src="js/script.js"></script>
  </body>
 </html>
