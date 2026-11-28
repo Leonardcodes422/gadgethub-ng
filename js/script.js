@@ -85,3 +85,4 @@ orderForm.addEventListener("reset", function() {
     totalDisplay.textContent = "₦0";
     orderMessage.textContent = "";
 });
+
