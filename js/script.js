@@ -2,7 +2,7 @@
 const productSelect = document.getElementById("product");
 const quantityInput = document.getElementById("quantity");
 const totalDisplay = document.getElementById("total");
-const orderForm = document.querySelector("form");
+const orderForm = document.getElementById("order-form");
 const orderMessage = document.getElementById("order-message");
 
 emailjs.init({
@@ -16,15 +16,14 @@ function updateTotal() {
     const price = Number(selectedOption.dataset.price);
     const quantity = Number(quantityInput.value);
 
-    const total = price * quantity;
-
-    totalDisplay.textContent = "₦" + total.toLocaleString();
+    totalDisplay.textContent =
+        "₦" + (price * quantity).toLocaleString();
 }
 
 productSelect.addEventListener("change", updateTotal);
 quantityInput.addEventListener("input", updateTotal);
 
-orderForm.addEventListener("submit", function(event) {
+orderForm.addEventListener("submit", async function(event) {
     event.preventDefault();
 
     if (!productSelect.value) {
@@ -32,8 +31,18 @@ orderForm.addEventListener("submit", function(event) {
         return;
     }
 
-    if (Number(quantityInput.value) < 1) {
-        alert("Please enter a valid quantity.");
+    const quantity = Number(quantityInput.value);
+
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+        alert("Please enter a quantity between 1 and 10.");
+        return;
+    }
+
+    const paymentMethod =
+        document.querySelector('input[name="payment"]:checked')?.value;
+
+    if (!paymentMethod) {
+        alert("Please select a payment method.");
         return;
     }
 
@@ -44,15 +53,61 @@ orderForm.addEventListener("submit", function(event) {
         address: document.getElementById("address").value,
         delivery: document.getElementById("delivery").value,
         product: productSelect.options[productSelect.selectedIndex].text,
-        quantity: quantityInput.value,
+        quantity: quantity,
         total: totalDisplay.textContent,
-        payment: document.querySelector('input[name="payment"]:checked')?.value || "Not selected",
+        payment: paymentMethod,
         notes: document.getElementById("notes").value
     };
 
-    orderMessage.textContent = "Sending your order...";
+    orderMessage.textContent = "Processing your order...";
     orderMessage.style.color = "blue";
 
+    // CARD PAYMENT THROUGH PAYSTACK
+    if (paymentMethod === "card") {
+        try {
+            sessionStorage.setItem(
+                "gadgethubPendingOrder",
+                JSON.stringify(templateParams)
+            );
+
+            const response = await fetch(
+                "/.netlify/functions/initialize-payment",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        email: templateParams.email,
+                        product: productSelect.value,
+                        quantity: quantity
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.authorization_url) {
+                throw new Error("Could not start Paystack checkout.");
+            }
+
+            window.location.href = result.authorization_url;
+
+        } catch (error) {
+            console.error(error);
+
+            sessionStorage.removeItem("gadgethubPendingOrder");
+
+            orderMessage.textContent =
+                "Unable to start payment. Please try again.";
+
+            orderMessage.style.color = "red";
+        }
+
+        return;
+    }
+
+    // BANK TRANSFER AND PAY ON DELIVERY
     emailjs.send(
         "service_ia7hxwj",
         "template_zjmsxq8",
@@ -71,8 +126,7 @@ orderForm.addEventListener("submit", function(event) {
         updateTotal();
     })
     .catch(function(error) {
-        console.log("EmailJS Status:", error.status);
-        console.log("EmailJS Details:", error.text);
+        console.error("EmailJS Error:", error);
 
         orderMessage.textContent =
             "Sorry, your order could not be sent. Please try again.";
@@ -85,4 +139,3 @@ orderForm.addEventListener("reset", function() {
     totalDisplay.textContent = "₦0";
     orderMessage.textContent = "";
 });
-

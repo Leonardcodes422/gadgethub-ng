@@ -14,15 +14,21 @@
     <p id="payment-message">Checking your payment. Please wait...</p>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+
   <script>
+    emailjs.init({
+      publicKey: "g1yrXAtwfan722zco"
+    });
+
     const message = document.getElementById("payment-message");
+
     const reference = new URLSearchParams(window.location.search)
       .get("reference");
 
     async function verifyPayment() {
       if (!reference) {
-        message.textContent =
-          "No payment reference was found. Please contact GadgetHub NG.";
+        message.textContent = "No payment reference found.";
         return;
       }
 
@@ -35,15 +41,50 @@
 
         if (!response.ok || !result.paid) {
           message.textContent =
-            "We could not confirm your payment. Please contact GadgetHub NG.";
+            "Payment could not be verified. Please contact GadgetHub NG.";
           return;
         }
 
+        const savedOrder = sessionStorage.getItem("gadgethubPendingOrder");
+
+        if (!savedOrder) {
+          message.textContent =
+            "Payment verified! Please contact GadgetHub NG with reference: " +
+            result.reference;
+          return;
+        }
+
+        const order = JSON.parse(savedOrder);
+
+        if (sessionStorage.getItem("gadgethubEmailSent") === reference) {
+          message.textContent = "Your payment is verified. Your order confirmation was already sent.";
+          return;
+        }
+
+        const templateParams = {
+          ...order,
+          payment: "Card - Paid",
+          reference: result.reference
+        };
+
+        await emailjs.send(
+          "service_ia7hxwj",
+          "template_zjmsxq8",
+          templateParams
+        );
+
+        sessionStorage.setItem("gadgethubEmailSent", reference);
+        sessionStorage.removeItem("gadgethubPendingOrder");
+
         message.textContent =
-          "Payment successful! Your payment has been verified. Thank you for shopping with GadgetHub NG.";
+          "Payment successful! Your order confirmation has been sent. Thank you for shopping with GadgetHub NG.";
+
       } catch (error) {
+        console.error(error);
+
         message.textContent =
-          "We could not check your payment right now. Please contact GadgetHub NG.";
+          "We could not complete your confirmation. Your payment may still be successful. Please contact GadgetHub NG with reference: " +
+          reference;
       }
     }
 
