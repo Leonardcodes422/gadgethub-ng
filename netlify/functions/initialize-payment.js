@@ -17,13 +17,13 @@ exports.handler = async (event) => {
     const { email, product, quantity } = JSON.parse(event.body || "{}");
 
     const prices = {
-      "iPhone 17 Pro Max": 1800000,
-      "MacBook Pro": 2400000,
-      "Smartwatch": 350000,
-      "Earpod": 250000,
-      "Power Bank": 50000,
-      "iPad": 500000,
-      "Bluetooth Speaker": 250000
+      iphone: 1800000,
+      macbook: 2400000,
+      smartwatch: 350000,
+      earpod: 250000,
+      powerbank: 50000,
+      ipad: 500000,
+      speaker: 250000
     };
 
     const price = prices[product];
@@ -42,6 +42,8 @@ exports.handler = async (event) => {
       };
     }
 
+    const amount = price * qty * 100;
+
     const response = await fetch(
       "https://api.paystack.co/transaction/initialize",
       {
@@ -52,8 +54,14 @@ exports.handler = async (event) => {
         },
         body: JSON.stringify({
           email,
-          amount: price * qty * 100,
-          currency: "NGN"
+          amount,
+          currency: "NGN",
+          callback_url: `${process.env.URL}/payment-success.html`,
+          metadata: {
+            product_id: product,
+            quantity: qty,
+            expected_amount_kobo: amount
+          }
         })
       }
     );
@@ -75,9 +83,13 @@ exports.handler = async (event) => {
       })
     };
   } catch (error) {
+    console.error("Payment initialization error:", error);
+
     return {
       statusCode: 500,
-      body: JSON.stringify({ message: "Payment initialization failed." })
+      body: JSON.stringify({
+        message: "Payment initialization failed."
+      })
     };
   }
 };
