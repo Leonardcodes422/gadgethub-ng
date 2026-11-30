@@ -14,8 +14,9 @@ exports.handler = async (event) => {
       throw new Error("Paystack secret key is not configured.");
     }
 
-    const { email, product, quantity } = JSON.parse(event.body || "{}");
+    const { email, items } = JSON.parse(event.body || "{}");
 
+    // Trusted product prices in Nigerian Naira
     const prices = {
       iphone: 1800000,
       macbook: 2400000,
@@ -26,15 +27,13 @@ exports.handler = async (event) => {
       speaker: 250000
     };
 
-    const price = prices[product];
-    const qty = Number(quantity);
-
+    // Validate customer email and product list
     if (
       !email ||
-      !price ||
-      !Number.isInteger(qty) ||
-      qty < 1 ||
-      qty > 10
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !Array.isArray(items) ||
+      items.length < 1 ||
+      items.length > 8
     ) {
       return {
         statusCode: 400,
@@ -42,7 +41,47 @@ exports.handler = async (event) => {
       };
     }
 
-    const amount = price * qty * 100;
+    let totalAmount = 0;
+    const verifiedItems = [];
+    const selectedProducts = new Set();
+
+    for (const item of items) {
+      const product = item.product;
+      const quantity = Number(item.quantity);
+
+      const price = prices[product];
+
+      if (
+        !price ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 10 ||
+        selectedProducts.has(product)
+      ) {
+        return {
+          statusCode: 400,
+          body: JSON.stringify({
+            message: "One or more products or quantities are invalid."
+          })
+        };
+      }
+
+      selectedProducts.add(product);
+
+      const subtotal = price * quantity;
+
+      totalAmount += subtotal;
+
+      verifiedItems.push({
+        product_id: product,
+        quantity: quantity,
+        unit_price: price,
+        subtotal: subtotal
+      });
+    }
+
+    // Convert Naira to Kobo
+    const amountInKobo = totalAmount * 100;
 
     const response = await fetch(
       "https://api.paystack.co/transaction/initialize",
@@ -53,14 +92,13 @@ exports.handler = async (event) => {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          email,
-          amount,
+          email: email,
+          amount: amountInKobo,
           currency: "NGN",
           callback_url: `${process.env.URL}/payment-success.html`,
           metadata: {
-            product_id: product,
-            quantity: qty,
-            expected_amount_kobo: amount
+            items: verifiedItems,
+            expected_amount_kobo: amountInKobo
           }
         })
       }
@@ -69,9 +107,13 @@ exports.handler = async (event) => {
     const result = await response.json();
 
     if (!response.ok || !result.status) {
+      console.error("Paystack response:", result);
+
       return {
         statusCode: 400,
-        body: JSON.stringify({ message: "Could not start payment." })
+        body: JSON.stringify({
+          message: "Could not start payment."
+        })
       };
     }
 
@@ -82,6 +124,7 @@ exports.handler = async (event) => {
         reference: result.data.reference
       })
     };
+
   } catch (error) {
     console.error("Payment initialization error:", error);
 

@@ -19,10 +19,14 @@ exports.handler = async (event) => {
     if (!reference) {
       return {
         statusCode: 400,
-        body: JSON.stringify({ paid: false, message: "Missing reference" })
+        body: JSON.stringify({
+          paid: false,
+          message: "Missing reference"
+        })
       };
     }
 
+    // Ask Paystack to verify the transaction
     const response = await fetch(
       `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
       {
@@ -40,6 +44,7 @@ exports.handler = async (event) => {
 
     const transaction = result.data;
 
+    // Trusted product prices in Nigerian Naira
     const prices = {
       iphone: 1800000,
       macbook: 2400000,
@@ -50,20 +55,71 @@ exports.handler = async (event) => {
       speaker: 250000
     };
 
-    const product = transaction.metadata?.product_id;
-    const quantity = Number(transaction.metadata?.quantity);
-    const price = prices[product];
+    const metadata = transaction.metadata || {};
+    const items = metadata.items;
+    const selectedProducts = new Set();
 
-    const expectedAmount = price * quantity * 100;
-
+    // Validate the items stored in Paystack transaction metadata
     if (
+      !Array.isArray(items) ||
+      items.length < 1 ||
+      items.length > 8
+    ) {
+      return {
+        statusCode: 400,
+        body: JSON.stringify({
+          paid: false,
+          message: "Invalid payment order details."
+        })
+      };
+    }
+
+    let expectedTotal = 0;
+    const verifiedItems = [];
+
+    for (const item of items) {
+      const product = item.product_id;
+      const quantity = Number(item.quantity);
+      const price = prices[product];
+
+      if (
+        !price ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 10 ||
+        selectedProducts.has(product)
+      ) {
+        return {
+          statusCode: 400,
+          body: JSON.stringify({
+            paid: false,
+            message: "Invalid product or quantity."
+          })
+        };
+      }
+
+      selectedProducts.add(product);
+
+      const subtotal = price * quantity;
+
+      expectedTotal += subtotal;
+
+      verifiedItems.push({
+        product: product,
+        quantity: quantity,
+        price: price,
+        subtotal: subtotal
+      });
+    }
+
+    const expectedAmountKobo = expectedTotal * 100;
+
+    // Confirm that Paystack metadata and transaction amount agree
+    if (
+      Number(metadata.expected_amount_kobo) !== expectedAmountKobo ||
       transaction.status !== "success" ||
       transaction.currency !== "NGN" ||
-      !price ||
-      !Number.isInteger(quantity) ||
-      quantity < 1 ||
-      quantity > 10 ||
-      transaction.amount !== expectedAmount
+      transaction.amount !== expectedAmountKobo
     ) {
       return {
         statusCode: 400,
@@ -74,19 +130,19 @@ exports.handler = async (event) => {
       };
     }
 
+    // Payment verified successfully
     return {
       statusCode: 200,
       body: JSON.stringify({
         paid: true,
         reference: transaction.reference,
         amount: transaction.amount,
-        product,
-        quantity
+        items: verifiedItems
       })
     };
 
   } catch (error) {
-    console.error(error);
+    console.error("Payment verification error:", error);
 
     return {
       statusCode: 500,

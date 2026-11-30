@@ -11,7 +11,12 @@
   <main>
     <h1>GadgetHub NG</h1>
     <h2>Payment Status</h2>
-    <p id="payment-message">Checking your payment. Please wait...</p>
+
+    <p id="payment-message">
+      Checking your payment. Please wait...
+    </p>
+
+    <div id="payment-details"></div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
@@ -22,9 +27,14 @@
     });
 
     const message = document.getElementById("payment-message");
+    const paymentDetails = document.getElementById("payment-details");
 
     const reference = new URLSearchParams(window.location.search)
       .get("reference");
+
+    function formatPrice(amount) {
+      return "₦" + amount.toLocaleString("en-NG");
+    }
 
     async function verifyPayment() {
       if (!reference) {
@@ -45,7 +55,10 @@
           return;
         }
 
-        const savedOrder = sessionStorage.getItem("gadgethubPendingOrder");
+        // Get the customer's saved order
+        const savedOrder = sessionStorage.getItem(
+          "gadgethubPendingOrder"
+        );
 
         if (!savedOrder) {
           message.textContent =
@@ -56,17 +69,72 @@
 
         const order = JSON.parse(savedOrder);
 
-        if (sessionStorage.getItem("gadgethubEmailSent") === reference) {
-          message.textContent = "Your payment is verified. Your order confirmation was already sent.";
+        // Prevent sending the same confirmation twice
+        if (
+          sessionStorage.getItem("gadgethubEmailSent") === reference
+        ) {
+          message.textContent =
+            "Your payment is verified. Your order confirmation was already sent.";
           return;
         }
 
+        // Confirm that the saved order matches Paystack's verified order
+        if (
+          !Array.isArray(order.items) ||
+          !Array.isArray(result.items) ||
+          order.items.length !== result.items.length
+        ) {
+          throw new Error("Order details do not match the verified payment.");
+        }
+
+        for (const verifiedItem of result.items) {
+          const savedItem = order.items.find(function(item) {
+            return item.product === verifiedItem.product;
+          });
+
+          if (
+            !savedItem ||
+            Number(savedItem.quantity) !== verifiedItem.quantity
+          ) {
+            throw new Error("Product details do not match the verified payment.");
+          }
+        }
+
+        // Build the confirmation using Paystack-verified items
+        const productSummary = result.items.map(function(item) {
+          const productNames = {
+            iphone: "iPhone 17 Pro Max",
+            macbook: "MacBook Pro",
+            smartwatch: "Smartwatch",
+            earpod: "Earpod",
+            powerbank: "Power Bank",
+            ipad: "iPad",
+            speaker: "Bluetooth Speaker"
+          };
+
+          return (
+            productNames[item.product] +
+            " (x" + item.quantity + ") — " +
+            formatPrice(item.subtotal)
+          );
+        }).join("\n");
+
+        const totalQuantity = result.items.reduce(function(total, item) {
+          return total + item.quantity;
+        }, 0);
+
+        const totalPaid = result.amount / 100;
+
         const templateParams = {
           ...order,
+          product: productSummary,
+          quantity: totalQuantity,
+          total: formatPrice(totalPaid),
           payment: "Card - Paid",
           reference: result.reference
         };
 
+        // Send order confirmation email
         await emailjs.send(
           "service_ia7hxwj",
           "template_zjmsxq8",
@@ -79,11 +147,56 @@
         message.textContent =
           "Payment successful! Your order confirmation has been sent. Thank you for shopping with GadgetHub NG.";
 
+        // Display purchased products
+        paymentDetails.innerHTML = "";
+
+        const heading = document.createElement("h3");
+        heading.textContent = "Your Order";
+
+        paymentDetails.appendChild(heading);
+
+        result.items.forEach(function(item) {
+          const productNames = {
+            iphone: "iPhone 17 Pro Max",
+            macbook: "MacBook Pro",
+            smartwatch: "Smartwatch",
+            earpod: "Earpod",
+            powerbank: "Power Bank",
+            ipad: "iPad",
+            speaker: "Bluetooth Speaker"
+          };
+
+          const paragraph = document.createElement("p");
+
+          paragraph.textContent =
+            productNames[item.product] +
+            " × " + item.quantity +
+            " — " + formatPrice(item.subtotal);
+
+          paymentDetails.appendChild(paragraph);
+        });
+
+        const totalParagraph = document.createElement("p");
+        totalParagraph.innerHTML = "<strong>Total paid: </strong>";
+
+        const totalText = document.createTextNode(
+          formatPrice(totalPaid)
+        );
+
+        totalParagraph.appendChild(totalText);
+        paymentDetails.appendChild(totalParagraph);
+
+        const referenceParagraph = document.createElement("p");
+        referenceParagraph.textContent =
+          "Payment reference: " + result.reference;
+
+        paymentDetails.appendChild(referenceParagraph);
+
       } catch (error) {
-        console.error(error);
+        console.error("Payment confirmation error:", error);
 
         message.textContent =
-          "We could not complete your confirmation. Your payment may still be successful. Please contact GadgetHub NG with reference: " +
+          "Your payment may be successful, but we could not complete your confirmation. Please contact GadgetHub NG with reference: " +
           reference;
       }
     }
